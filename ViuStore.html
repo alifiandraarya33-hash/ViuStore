@@ -77,7 +77,7 @@ $("#q").oninput=draw;document.querySelectorAll("nav button").forEach(b=>b.onclic
 draw();
 
 // ISI dengan OAuth Client ID (tipe Web) dari Google Cloud Console
-const CLIENT_ID="";
+const CLIENT_ID="442066200082-bcu2mrq747vfvt50ltruaoevspv39gjc.apps.googleusercontent.com";
 let user=null;try{user=JSON.parse(localStorage.viuuser||"null")}catch(e){}
 function masuk(u){user=u;try{localStorage.viuuser=JSON.stringify(u)}catch(e){}const a=$("#av");a.textContent=u.picture?"":u.name[0];a.style.backgroundImage=u.picture?`url("${u.picture}")`:"";$("#lg").classList.add("out");home()}
 $("#av").onclick=()=>{if(!confirm("Keluar dari akun "+user.name+"?"))return;try{delete localStorage.viuuser}catch(e){}location.reload()};
