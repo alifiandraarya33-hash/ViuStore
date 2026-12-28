@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ViuRemote</title>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>window.mqtt||document.write('<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"><\/script>')</script>
+<style>
+body{margin:0 auto;max-width:360px;padding:14px;background:#111318;color:#fff;font-family:system-ui,sans-serif}
+[hidden]{display:none!important}
+h1{font-size:22px;text-align:center}h1 b{color:#f5b800}
+input,button{font:inherit;font-weight:700;border-radius:12px;border:1px solid #3f434b;padding:12px;background:#2b2d33;color:#fff}
+input{width:100%;box-sizing:border-box}
+button:active{background:#555a66}
+#status{text-align:center;font-size:14px;color:#aab3c5}
+.g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.utama{width:100%;background:#f5b800;color:#111;margin-top:8px}
+.merah{background:#dc2626}
+#daftar button{display:block;width:100%;text-align:left;margin-bottom:6px}
+.g .aktif,#daftar .pilih{background:#f5b800;color:#111}
+#tombol{background:#1b1d23;border:1px solid #3f434b;border-radius:36px 36px 28px 28px;padding:18px 16px;margin-bottom:12px}
+#tombol>div{display:grid;gap:8px;margin-bottom:12px}#tombol>div:last-child{margin:0}
+#tombol button{padding:11px 0;touch-action:manipulation}
+.b3{grid-template-columns:repeat(3,1fr)}.b4{grid-template-columns:repeat(4,1fr)}
+#tombol .bulat{border-radius:50%;width:52px;height:52px;justify-self:center}
+#tombol .angka{font-size:20px}
+#tombol .warna button{height:26px;padding:0;border:0}
+.hijau{background:#16a34a}.kuning{background:#facc15}.biru{background:#2563eb}
+.arah{grid-template-columns:repeat(3,64px);grid-auto-rows:58px;justify-content:center;grid-template-areas:". a ." "l o r" ". b ."}
+.atas{grid-area:a}.kiri{grid-area:l}.kanan{grid-area:r}.bawah{grid-area:b}
+#tombol .ok{grid-area:o;border-radius:50%;background:#f5b800;color:#111}
+.rocker{grid-template-columns:repeat(3,1fr)}
+</style></head><body>
+<h1>Viu<b>Remote</b></h1>
+<div id="masuk"><input id="id" placeholder="ID Pelanggan dari ViuVision" autocomplete="off"><button id="sambung" class="utama">Sambungkan</button>
+<p id="jumlah" style="text-align:center">Mencari ID yang aktif...</p>
+<div id="aktif" style="display:flex;flex-direction:column;gap:8px"></div></div>
+<p id="status" role="status">Masukkan ID Pelanggan untuk memakai remote.</p>
+<div id="remot" hidden>
+<div id="tombol"></div>
+<div class="g" style="grid-template-columns:1fr 1fr"><button id="mTv">📺 TV</button><button id="mRadio">📻 Radio</button></div>
+<input id="cari" type="search" placeholder="Cari channel atau kota" style="margin-bottom:8px">
+<div id="daftar"></div>
+<button id="putus" class="utama">Ganti ID Pelanggan</button>
+</div>
+<script>
+const $ = (i) => document.getElementById(i);
+const rapiId = (t) => t.toUpperCase().replace(/\s/g, '').replace(/^(GG|KV|EM)-?([0-9A-F]{10})$/, '$1-$2');
+let klien, topik, tunggu, terakhir = 0, data = null, radio = 0;
+function gambar() {
+  $('mTv').className = radio ? '' : 'aktif';
+  $('mRadio').className = radio ? 'aktif' : '';
+  if (!data) return;
+  const q = $('cari').value.trim().toLowerCase();
+  $('daftar').replaceChildren(...data.daftar.filter((x) => (x[3] || 0) === radio && x[2].toLowerCase().includes(q)).map(([cid, no, nama]) => {
+    const b = document.createElement('button');
+    b.textContent = no + '  ' + nama; if (cid === data.kini) b.className = 'pilih';
+    b.onclick = () => kirim({ k: 'ch', id: cid });
+    return b;
+  }));
+}
+// Tata letak remote: [kode yang dikirim ke ViuVision, tulisan, kelas]
+const tb = (k, t, kelas = '') => { const x = document.createElement('button'); x.type = 'button'; x.textContent = t; x.className = kelas; x.onclick = () => kirim({ k }); return x; };
+const baris = (kelas, isi) => { const d = document.createElement('div'); d.className = kelas; d.append(...isi.map((i) => tb(...i))); $('tombol').append(d); };
+baris('b3', [['power', '⏻', 'merah bulat'], ['sat', 'TV/SAT'], ['mute', '🔇', 'bulat']]);
+baris('b3', [...'123456789'].map((n) => [n, n, 'angka']).concat([['fav', 'FAV'], ['0', '0', 'angka'], ['recall', 'RECALL']]));
+baris('b4 warna', [['f1', '', 'merah'], ['f2', '', 'hijau'], ['f3', '', 'kuning'], ['f4', '', 'biru']]);
+baris('b3', [['info', 'MENU'], ['epg', 'EPG'], ['exit', 'EXIT']]);
+baris('arah', [['next', '▲', 'atas'], ['voldown', '◀', 'kiri'], ['ok', 'OK', 'ok'], ['volup', '▶', 'kanan'], ['prev', '▼', 'bawah']]);
+baris('rocker', [['volup', 'VOL +'], ['menu', 'DAFTAR'], ['next', 'CH +'], ['voldown', 'VOL −'], ['audio', 'AUDIO'], ['prev', 'CH −']]);
+baris('b4', [['rew', '⏪'], ['play', '▶'], ['pause', '⏸'], ['ff', '⏩']]);
+['f1', 'f2', 'f3', 'f4'].forEach((k, i) => $('tombol').querySelector('.warna').children[i].setAttribute('aria-label', 'Tombol ' + ['merah', 'hijau', 'kuning', 'biru'][i]));
+function kirim(p) {
+  if (klien && klien.connected) klien.publish(topik + '/cmd', JSON.stringify(p));
+}
+function putus() {
+  if (klien) klien.end(true);
+  clearInterval(tunggu); klien = null; terakhir = 0;
+  $('remot').hidden = true; $('masuk').hidden = false;
+}
+function sambung() {
+  const id = rapiId($('id').value);
+  $('id').value = id;
+  if (!id) { $('status').textContent = 'ID Pelanggan belum diisi.'; return; }
+  if (!window.mqtt) { $('status').textContent = 'Tidak ada internet. Sambungkan lalu buka ulang aplikasi.'; return; }
+  putus();
+  topik = 'viuvision-remote/' + encodeURIComponent(id);
+  $('status').textContent = 'Mencari ViuVision...';
+  klien = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
+  const hadir = 'viuvision-pelanggan/' + encodeURIComponent(id);
+  klien.on('connect', () => { klien.subscribe(hadir); klien.subscribe(topik + '/tv', () => kirim({ k: 'halo' })); });
+  klien.on('message', (t, isi) => {
+    let d; try { d = JSON.parse(isi); } catch (e) { return; }
+    if (t === hadir) { $('status').textContent = id + (d.online ? ' • Online' : ' • Offline, buka ViuVision dulu'); return; }
+    terakhir = Date.now();
+    try { localStorage.setItem('viuId', id); } catch (e) {}
+    $('masuk').hidden = true; $('remot').hidden = false;
+    $('status').textContent = id + ' • ' + (d.mati ? 'TV mati' : d.nama);
+    data = d; gambar();
+  });
+  const mulai = Date.now();
+  tunggu = setInterval(() => {
+    kirim({ k: 'halo' });
+    if (Date.now() - (terakhir || mulai) > 12000) $('status').textContent = 'ViuVision tidak menjawab. Cek ID, internet, dan pastikan ViuVision terbuka.';
+  }, 5000);
+}
+$('sambung').onclick = sambung;
+$('mTv').onclick = () => { radio = 0; gambar(); };
+$('mRadio').onclick = () => { radio = 1; gambar(); };
+$('cari').oninput = gambar;
+gambar();
+$('putus').onclick = () => { putus(); $('status').textContent = 'Masukkan ID Pelanggan.'; };
+try { $('id').value = localStorage.getItem('viuId') || ''; } catch (e) {}
+// ===== DAFTAR ID PELANGGAN YANG AKTIF =====
+const aktif = new Set();
+function gambarAktif() {
+  $('jumlah').textContent = aktif.size ? aktif.size + ' ID sedang Online. Ketuk ID Anda.' : 'Belum ada ID yang Online.';
+  $('aktif').replaceChildren(...[...aktif].sort().map((id) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = '🟢 ' + id;
+    b.onclick = () => { $('id').value = id; sambung(); };
+    return b;
+  }));
+}
+if (window.mqtt) {
+  const k = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
+  k.on('connect', () => k.subscribe('viuvision-pelanggan/+'));
+  k.on('offline', () => { aktif.clear(); gambarAktif(); });
+  k.on('message', (t, isi) => {
+    let d; try { d = JSON.parse(isi); } catch (e) { return; }
+    if (!d || !/^(GG|KV|EM)-[0-9A-F]{10}$/.test(d.id)) return;
+    d.online ? aktif.add(d.id) : aktif.delete(d.id);
+    gambarAktif();
+  });
+} else $('jumlah').textContent = 'Tidak ada internet.';
+if ($('id').value) sambung(); // otomatis tersambung ke ID terakhir
+</script></body></html>
